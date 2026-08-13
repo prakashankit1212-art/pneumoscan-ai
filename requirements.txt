@@ -1,0 +1,9 @@
+Flask
+tensorflow
+numpy
+pandas
+scikit-learn
+opencv-python
+Pillow
+scikit-image
+reportlab

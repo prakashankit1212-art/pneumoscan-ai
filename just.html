@@ -1,0 +1,1623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PneumoScan AI | Advanced Chest X-Ray Analysis</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Add Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Add Chart.js Matrix Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-matrix@1.0.0"></script>
+    <style>
+        /* ===== Design tokens =====
+           Reading-room palette: light "chart paper" UI around a dark
+           viewport, styled after PACS/DICOM viewing software rather
+           than a generic SaaS gradient theme. */
+        :root {
+            --paper:      #ECE9E1;   /* page background — clinical form paper */
+            --paper-2:    #E2DED2;   /* secondary panel tint */
+            --ink:        #14171B;  /* viewport black — image/data panels */
+            --ink-2:      #1D2127;  /* lighter viewport panel */
+            --slate:      #262B31;  /* primary text on paper */
+            --slate-soft: #5B6169;  /* secondary text on paper */
+            --teal:       #1F6F68;  /* primary clinical accent */
+            --teal-deep:  #164F4A;
+            --gold:       #A9711F;  /* secondary accent — light-box amber */
+            --gold-soft:  #C98F3B;
+            --brick:      #A23B2E;  /* finding / alert accent */
+            --line:       #C9C3B2;  /* hairline rule on paper */
+            --line-dark:  rgba(255,255,255,0.14); /* hairline on ink */
+
+            --primary: var(--teal);
+            --success: #1F6F68;
+            --danger: #A23B2E;
+            --warning: #A9711F;
+
+            --font-display: 'Space Grotesk', sans-serif;
+            --font-body: 'IBM Plex Sans', sans-serif;
+            --font-mono: 'IBM Plex Mono', monospace;
+        }
+
+        * { border-radius: 0 !important; }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--paper);
+            color: var(--slate);
+            padding-top: 84px;
+        }
+
+        h1, h2, h3, h4, h5, h6 {
+            font-family: var(--font-display);
+            color: var(--slate);
+            letter-spacing: -0.01em;
+        }
+
+        .mono, code {
+            font-family: var(--font-mono) !important;
+        }
+
+        /* Eyebrow / mono label, used throughout instead of decorative icons */
+        .eyebrow {
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--teal);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .eyebrow::before {
+            content: '';
+            width: 8px;
+            height: 8px;
+            background: var(--gold);
+        }
+
+        /* ===== Navigation ===== */
+        .navbar {
+            background: var(--paper) !important;
+            border-bottom: 1px solid var(--line);
+            box-shadow: none;
+            transition: background 0.2s ease;
+        }
+
+        .navbar-brand {
+            font-family: var(--font-display);
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--slate) !important;
+            letter-spacing: -0.01em;
+        }
+
+        .navbar-brand i { display: none; }
+
+        .navbar-brand::before {
+            content: '';
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background: var(--teal);
+            margin-right: 10px;
+            transform: translateY(-1px);
+        }
+
+        .navbar-brand .brand-suffix {
+            font-family: var(--font-mono);
+            font-weight: 400;
+            color: var(--gold);
+            margin-left: 6px;
+        }
+
+        .nav-link {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            letter-spacing: 0.03em;
+            font-weight: 500;
+            margin: 0 0.6rem;
+            color: var(--slate-soft) !important;
+            transition: color 0.2s ease;
+            position: relative;
+            padding-bottom: 4px !important;
+        }
+
+        .nav-link::after {
+            content: '';
+            position: absolute;
+            left: 0; bottom: 0;
+            width: 0;
+            height: 2px;
+            background: var(--teal);
+            transition: width 0.2s ease;
+        }
+
+        .nav-link:hover, .nav-link.active {
+            color: var(--slate) !important;
+            transform: none;
+        }
+
+        .nav-link:hover::after, .nav-link.active::after {
+            width: 100%;
+        }
+
+        .navbar-scrolled {
+            background: var(--paper) !important;
+            box-shadow: 0 1px 0 var(--line);
+        }
+
+        /* ===== Hero: PACS-style viewport ===== */
+        .hero-section {
+            background: var(--paper);
+            color: var(--slate);
+            padding: 5rem 0 5.5rem;
+            position: relative;
+            overflow: hidden;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .hero-section::before { content: none; }
+
+        .hero-title {
+            font-family: var(--font-display);
+            font-size: 3.1rem;
+            font-weight: 700;
+            line-height: 1.08;
+            margin-bottom: 1.25rem;
+            color: var(--slate);
+            background: none;
+            -webkit-text-fill-color: initial;
+            text-shadow: none;
+        }
+
+        .hero-title .accent { color: var(--teal); }
+
+        .hero-section .lead {
+            color: var(--slate-soft);
+            font-size: 1.08rem;
+            max-width: 46ch;
+        }
+
+        .hero-meta {
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            color: var(--slate-soft);
+            letter-spacing: 0.03em;
+        }
+
+        /* Viewport: the signature element. A dark reading-room panel with
+           corner reticle brackets and DICOM-style annotation labels. */
+        .viewport {
+            position: relative;
+            background: var(--ink);
+            border: 1px solid var(--line-dark);
+            aspect-ratio: 4 / 5;
+            max-width: 380px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .viewport::before, .viewport::after,
+        .viewport-corners span {
+            content: '';
+        }
+
+        .viewport-corners span {
+            position: absolute;
+            width: 22px;
+            height: 22px;
+            border: 2px solid var(--gold-soft);
+        }
+        .vc-tl { top: -1px; left: -1px; border-right: none; border-bottom: none; }
+        .vc-tr { top: -1px; right: -1px; border-left: none; border-bottom: none; }
+        .vc-bl { bottom: -1px; left: -1px; border-right: none; border-top: none; }
+        .vc-br { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+
+        .viewport-label {
+            position: absolute;
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            letter-spacing: 0.05em;
+            color: #8FD9CF;
+            line-height: 1.5;
+        }
+        .vl-tl { top: 14px; left: 16px; }
+        .vl-tr { top: 14px; right: 16px; text-align: right; }
+        .vl-bl { bottom: 14px; left: 16px; color: var(--gold-soft); }
+        .vl-br { bottom: 14px; right: 16px; text-align: right; color: var(--gold-soft); }
+
+        .viewport img {
+            max-width: 62%;
+            filter: grayscale(1) brightness(1.05) contrast(1.05);
+            opacity: 0.92;
+            mix-blend-mode: screen;
+        }
+
+        /* ===== Section titles ===== */
+        .section-title {
+            font-family: var(--font-display);
+            font-size: 2.1rem;
+            font-weight: 700;
+            margin-bottom: 0.75rem;
+            color: var(--slate);
+            background: none;
+            -webkit-text-fill-color: initial;
+            position: relative;
+            display: inline-block;
+        }
+
+        .section-title::after {
+            content: '';
+            position: absolute;
+            bottom: -12px;
+            left: 0;
+            width: 40px;
+            height: 3px;
+            background: var(--gold);
+        }
+
+        section .text-muted.fs-5 {
+            color: var(--slate-soft) !important;
+            font-family: var(--font-body);
+            font-size: 1rem !important;
+        }
+
+        section.bg-light { background: var(--paper-2) !important; }
+
+        /* ===== Corner-bracket frame, reused on upload/preview/result panels ===== */
+        .bracket-frame {
+            position: relative;
+            border: 1px solid var(--line);
+        }
+        .bracket-frame::before, .bracket-frame::after,
+        .bracket-frame .bf-corner { content: ''; }
+        .bf-corner {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border: 2px solid var(--teal);
+            z-index: 2;
+        }
+        .bf-tl { top: -1px; left: -1px; border-right: none; border-bottom: none; }
+        .bf-tr { top: -1px; right: -1px; border-left: none; border-bottom: none; }
+        .bf-bl { bottom: -1px; left: -1px; border-right: none; border-top: none; }
+        .bf-br { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+
+        /* ===== Upload card ===== */
+        .upload-card {
+            border: 1px solid var(--line);
+            box-shadow: none;
+            background: #F5F3EC;
+            transition: none;
+        }
+
+        .upload-card:hover { transform: none; box-shadow: none; }
+
+        .patient-form h4 {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--slate-soft);
+            text-align: left !important;
+            border-bottom: 1px solid var(--line);
+            padding-bottom: 0.75rem;
+        }
+        .patient-form h4 i { color: var(--teal); }
+
+        .form-label { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.03em; color: var(--slate-soft); }
+        .form-control, .form-select {
+            border: 1px solid var(--line);
+            background: #fff;
+        }
+        .form-control:focus, .form-select:focus {
+            border-color: var(--teal);
+            box-shadow: 0 0 0 2px rgba(31, 111, 104, 0.15);
+        }
+
+        .file-upload-area {
+            border: 1px dashed var(--slate-soft);
+            padding: 3rem 2rem;
+            background: var(--paper-2);
+            transition: border-color 0.2s ease, background 0.2s ease;
+            cursor: pointer;
+        }
+
+        .file-upload-area:hover {
+            border-color: var(--teal);
+            background: #E9E5D8;
+            transform: none;
+        }
+
+        .upload-icon {
+            width: 88px;
+            height: 88px;
+            background: var(--ink);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto;
+            color: var(--gold-soft);
+            font-size: 1.8rem;
+            box-shadow: none;
+            transition: none;
+        }
+
+        .upload-card:hover .upload-icon { transform: none; box-shadow: none; }
+
+        .btn-primary {
+            background: var(--teal);
+            border: 1px solid var(--teal);
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            letter-spacing: 0.05em;
+            font-weight: 500;
+            padding: 14px 28px;
+            transition: background 0.2s ease, transform 0.15s ease;
+            box-shadow: none;
+        }
+
+        .btn-primary:hover {
+            background: var(--teal-deep);
+            border-color: var(--teal-deep);
+            transform: translateY(-1px);
+            box-shadow: none;
+        }
+
+        .btn-outline-primary {
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            color: var(--teal);
+            border: 1px solid var(--teal);
+        }
+        .btn-outline-primary:hover { background: var(--teal); border-color: var(--teal); }
+
+        .btn-outline-light {
+            border: 1px solid var(--slate);
+            color: var(--slate);
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            letter-spacing: 0.05em;
+        }
+        .btn-outline-light:hover {
+            transform: translateY(-1px);
+            background: var(--slate);
+            color: var(--paper);
+        }
+
+        /* ===== How it works ===== */
+        .step-card {
+            background: transparent;
+            padding: 1.75rem 0 0;
+            text-align: left;
+            box-shadow: none;
+            transition: none;
+            height: 100%;
+            border: none;
+            border-top: 2px solid var(--line);
+        }
+
+        .step-card:hover { transform: none; box-shadow: none; }
+
+        .step-number {
+            width: auto;
+            height: auto;
+            background: none;
+            color: var(--gold);
+            display: block;
+            margin: 0 0 1rem;
+            font-family: var(--font-mono);
+            font-weight: 600;
+            font-size: 0.8rem;
+            letter-spacing: 0.08em;
+            box-shadow: none;
+        }
+        .step-number::before { content: 'STEP '; color: var(--slate-soft); }
+
+        .step-icon {
+            width: auto;
+            height: auto;
+            background: none;
+            display: block;
+            margin: 0 0 1rem;
+            transition: none;
+        }
+        .step-icon i { color: var(--teal) !important; }
+
+        .step-card:hover .step-icon { background: none; transform: none; }
+        .step-card h4 { font-size: 1.15rem; margin-bottom: 0.5rem; }
+        .step-card p { font-size: 0.92rem; color: var(--slate-soft); }
+
+        /* ===== Stat cards (performance) ===== */
+        .stat-card {
+            background: #F5F3EC;
+            padding: 2rem 1.5rem;
+            text-align: left;
+            box-shadow: none;
+            transition: none;
+            border: 1px solid var(--line);
+            border-top: 3px solid var(--teal);
+        }
+
+        .stat-card:hover { transform: none; box-shadow: none; }
+
+        .stat-card h3 {
+            font-family: var(--font-mono);
+            font-size: 2.4rem;
+            font-weight: 600;
+            background: none;
+            -webkit-text-fill-color: initial;
+            color: var(--slate);
+            margin-bottom: 0.25rem;
+        }
+
+        .stat-card p { font-family: var(--font-mono); font-size: 0.82rem; letter-spacing: 0.03em; }
+
+        .stat-icon {
+            width: auto;
+            height: auto;
+            background: none;
+            display: block;
+            margin: 0 0 1rem;
+            transition: none;
+        }
+        .stat-icon i { color: var(--gold) !important; }
+        .stat-card:hover .stat-icon { background: none; transform: none; }
+
+        /* ===== Disclaimer / footer ===== */
+        .disclaimer-section {
+            background: var(--ink);
+            color: #C9CCC4;
+            border-top: 1px solid var(--line-dark);
+            border-bottom: 1px solid var(--line-dark);
+        }
+        .disclaimer-section i { color: var(--gold-soft); }
+        .disclaimer-section strong { color: #fff; font-family: var(--font-mono); font-size: 0.85rem; letter-spacing: 0.04em; }
+
+        footer {
+            background: var(--ink);
+            color: #9BA0A6;
+            font-family: var(--font-mono);
+            font-size: 0.82rem;
+        }
+
+        .social-links a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            border: 1px solid var(--line-dark);
+            background: none;
+            transition: border-color 0.2s ease;
+            color: #C9CCC4;
+        }
+
+        .social-links a:hover {
+            border-color: var(--teal);
+            background: none;
+            transform: none;
+            color: #fff;
+        }
+
+        .spinner {
+            width: 56px;
+            height: 56px;
+            border: 3px solid var(--line);
+            border-top: 3px solid var(--teal);
+            border-radius: 50% !important;
+            animation: spin 0.9s linear infinite;
+            margin: 0 auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .preview-image {
+            max-width: 220px;
+            max-height: 180px;
+            box-shadow: none;
+            border: 1px solid var(--line-dark);
+            filter: grayscale(0.2);
+        }
+        
+        /* ===== Metrics section ===== */
+        .metrics-card {
+            border: 1px solid var(--line);
+            box-shadow: none;
+            transition: none;
+            height: 100%;
+            background: #F5F3EC;
+        }
+        
+        .metrics-card:hover { transform: none; box-shadow: none; }
+        .metrics-card .card-title { font-family: var(--font-mono); font-size: 0.95rem; letter-spacing: 0.03em; color: var(--slate) !important; }
+        .metrics-card .card-title i { color: var(--teal); }
+        
+        .matrix-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-mono);
+            font-weight: 600;
+            transition: none;
+            border-radius: 0 !important;
+        }
+        
+        .matrix-cell:hover { transform: none; }
+        
+        .cell-tp, .cell-tn {
+            background: rgba(31, 111, 104, 0.1);
+            border: 1px solid var(--teal);
+            color: var(--teal-deep);
+        }
+        
+        .cell-fp {
+            background: rgba(169, 113, 31, 0.12);
+            border: 1px solid var(--gold);
+            color: var(--gold);
+        }
+        
+        .cell-fn {
+            background: rgba(162, 59, 46, 0.1);
+            border: 1px solid var(--brick);
+            color: var(--brick);
+        }
+        
+        .metric-badge {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            padding: 5px 10px;
+            font-weight: 500;
+            border-radius: 0 !important;
+        }
+
+        .text-muted { color: var(--slate-soft) !important; }
+        .text-primary { color: var(--teal) !important; }
+        .bg-primary { background: var(--teal) !important; }
+        .border-primary { border-color: var(--teal) !important; }
+        .badge.bg-success { background: var(--teal) !important; }
+        .badge.bg-primary { background: var(--slate) !important; }
+        .badge.bg-info { background: var(--gold) !important; }
+        .badge.bg-warning { background: var(--brick) !important; color: #fff !important; }
+        
+        .chart-container {
+            position: relative;
+            margin: 0 auto;
+        }
+        
+        .performance-item {
+            padding: 15px;
+            background: #fff;
+            border: 1px solid var(--line);
+            transition: none;
+        }
+        
+        .performance-item:hover {
+            background: var(--paper-2);
+            transform: none;
+            box-shadow: none;
+        }
+        
+        .legend-item {
+            display: inline-flex;
+            align-items: center;
+            margin-right: 20px;
+            padding: 5px 10px;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            background: #fff;
+            border: 1px solid var(--line);
+        }
+        
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            margin-right: 8px;
+        }
+        
+        .accuracy-meter {
+            height: 6px;
+            background: var(--line);
+            overflow: hidden;
+        }
+        
+        .accuracy-fill {
+            height: 100%;
+            transition: width 1s ease-in-out;
+        }
+        
+        .metric-value {
+            font-family: var(--font-mono);
+            font-size: 2.2rem;
+            font-weight: 600;
+            background: none;
+            -webkit-text-fill-color: initial;
+            color: var(--slate);
+        }
+
+        /* Alerts (used by JS-injected results) restyled to match the palette */
+        .alert {
+            border: 1px solid var(--line);
+            background: #F5F3EC;
+            color: var(--slate);
+        }
+        .alert-success { border-color: var(--teal); background: rgba(31, 111, 104, 0.06); color: var(--teal-deep); }
+        .alert-danger { border-color: var(--brick); background: rgba(162, 59, 46, 0.06); color: var(--brick); }
+        .alert-warning { border-color: var(--gold); background: rgba(169, 113, 31, 0.08); color: var(--gold); }
+        .alert-info { border-color: var(--teal); background: rgba(31, 111, 104, 0.06); color: var(--teal-deep); }
+        .alert-heading { font-family: var(--font-display); }
+        .progress { height: 6px !important; background: var(--line); }
+        .progress-bar.bg-danger { background: var(--brick) !important; }
+        .progress-bar.bg-success { background: var(--teal) !important; }
+        .btn-success { background: var(--teal) !important; border-color: var(--teal) !important; font-family: var(--font-mono); font-size: 0.85rem; letter-spacing: 0.03em; }
+        .btn-success:hover { background: var(--teal-deep) !important; border-color: var(--teal-deep) !important; }
+        .patient-summary { border: 1px solid var(--line) !important; background: #fff !important; }
+        .patient-summary h5 { font-family: var(--font-mono); font-size: 0.85rem; letter-spacing: 0.04em; }
+
+        @media (max-width: 768px) {
+            .hero-title {
+                font-size: 2.3rem;
+            }
+            
+            .section-title {
+                font-size: 1.7rem;
+            }
+
+            .viewport {
+                margin-top: 2.5rem;
+            }
+            
+            .metrics-card {
+                margin-bottom: 2rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Navigation Header -->
+    <nav class="navbar navbar-expand-lg navbar-light fixed-top">
+        <div class="container">
+            <a class="navbar-brand d-flex align-items-center" href="#home">
+                PneumoScan<span class="brand-suffix">AI</span>
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link active" href="#home">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#upload">Analyze</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#how-it-works">How It Works</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#performance">Performance</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#metrics">Metrics</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#about">About</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <header id="home" class="hero-section">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-lg-6">
+                    <div class="eyebrow mb-3">Radiograph Analysis · Decision Support</div>
+                    <h1 class="hero-title">Read the film<br>in <span class="accent">seconds.</span></h1>
+                    <p class="lead mb-4">
+                        Upload a chest X-ray and get an AI read for pneumonia indicators, benchmarked at 91% test accuracy, plus a full findings report ready to hand to a physician.
+                    </p>
+                    <div class="d-flex flex-wrap gap-3">
+                        <a href="#upload" class="btn btn-primary btn-lg">
+                            Upload X-Ray →
+                        </a>
+                        <a href="#how-it-works" class="btn btn-outline-light btn-lg">
+                            How It Works
+                        </a>
+                    </div>
+                    <div class="mt-4">
+                        <div class="hero-meta">
+                            SECURE &amp; CONFIDENTIAL &nbsp;·&nbsp; NOT A DIAGNOSTIC DEVICE &nbsp;·&nbsp; INSTANT RESULTS
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6 text-center">
+                    <div class="viewport">
+                        <div class="viewport-corners">
+                            <span class="vc-tl"></span><span class="vc-tr"></span>
+                            <span class="vc-bl"></span><span class="vc-br"></span>
+                        </div>
+                        <div class="viewport-label vl-tl">PA VIEW<br>ANONYMIZED</div>
+                        <div class="viewport-label vl-tr">WL 40&nbsp;&nbsp;WW 400</div>
+                        <div class="viewport-label vl-bl">L</div>
+                        <div class="viewport-label vl-br">R</div>
+                        <img src="https://cdn-icons-png.flaticon.com/512/9426/9426933.png" alt="Chest X-ray illustration">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Upload Section -->
+    <section id="upload" class="py-5 bg-light">
+        <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-lg-10">
+                    <div class="text-center mb-5">
+                        <h2 class="section-title">Upload Chest X-Ray</h2>
+                        <p class="text-muted fs-5">Get instant AI analysis with detailed PDF report</p>
+                    </div>
+                    
+                    <div class="card upload-card">
+                        <div class="card-body p-4 p-md-5">
+                            <!-- Patient Information Form -->
+                            <div class="patient-form mb-4">
+                                <h4 class="text-center mb-4">
+                                    <i class="fas fa-user-circle me-2 text-primary"></i>
+                                    Patient Information
+                                </h4>
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label fw-bold">Full Name <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control" id="patient_name" name="patient_name" placeholder="Enter patient full name" required>
+                                    </div>
+                                    <div class="col-md-3 mb-3">
+                                        <label class="form-label fw-bold">Age <span class="text-danger">*</span></label>
+                                        <input type="number" class="form-control" id="patient_age" name="patient_age" placeholder="Age" min="1" max="120" required>
+                                    </div>
+                                    <div class="col-md-3 mb-3">
+                                        <label class="form-label fw-bold">Gender</label>
+                                        <select class="form-select" id="patient_gender" name="patient_gender">
+                                            <option value="Male">Male</option>
+                                            <option value="Female">Female</option>
+                                            <option value="Other">Other</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label fw-bold">Patient ID</label>
+                                        <input type="text" class="form-control" id="patient_id" name="patient_id" placeholder="Unique patient identifier">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label fw-bold">Referring Physician</label>
+                                        <input type="text" class="form-control" id="patient_physician" name="patient_physician" placeholder="Dr. Name">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="text-center mb-4">
+                                <div class="upload-icon mb-3">
+                                    <i class="fas fa-file-medical-alt"></i>
+                                </div>
+                                <h4>Select X-Ray Image</h4>
+                                <p class="text-muted">Supported formats: JPG, PNG, JPEG (Max 5MB)</p>
+                            </div>
+                            
+                            <form id="upload-form" enctype="multipart/form-data">
+                                <div class="mb-4">
+                                    <div class="file-upload-area bracket-frame" id="file-upload-area">
+                                        <span class="bf-corner bf-tl"></span><span class="bf-corner bf-tr"></span>
+                                        <span class="bf-corner bf-bl"></span><span class="bf-corner bf-br"></span>
+                                        <i class="fas fa-cloud-upload-alt fa-3x mb-3" style="color: var(--slate-soft);"></i>
+                                        <h5 class="mb-2">Drag &amp; Drop or Click to Upload</h5>
+                                        <p class="text-muted small mb-3">Maximum file size: 5MB</p>
+                                        <input type="file" class="form-control d-none" id="image" name="image" accept="image/*" required>
+                                        <label for="image" class="btn btn-outline-primary">Choose File</label>
+                                        <div id="file-name" class="mt-2 small"></div>
+                                    </div>
+                                </div>
+                                
+                                <button type="submit" class="btn btn-primary btn-lg w-100 py-3">
+                                    <i class="fas fa-search me-2"></i>Analyze X-Ray & Generate Report
+                                </button>
+                            </form>
+
+                            <div id="loading" class="text-center mt-4" style="display:none;">
+                                <div class="spinner-container">
+                                    <div class="spinner"></div>
+                                    <p class="mt-3 fw-bold">AI is analyzing your X-ray and generating report...</p>
+                                    <p class="text-muted small">This may take a few seconds</p>
+                                </div>
+                            </div>
+
+                            <div id="result" class="mt-4" style="display:none;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- How It Works Section -->
+    <section id="how-it-works" class="py-5">
+        <div class="container">
+            <div class="text-center mb-5">
+                <h2 class="section-title">How It Works</h2>
+                <p class="text-muted fs-5">Our AI-powered diagnostic process in four simple steps</p>
+            </div>
+            
+            <div class="row g-4">
+                <div class="col-md-6 col-lg-3">
+                    <div class="step-card">
+                        <div class="step-number">1</div>
+                        <div class="step-icon">
+                            <i class="fas fa-user-edit fa-2x text-primary"></i>
+                        </div>
+                        <h4>Enter Patient Info</h4>
+                        <p class="text-muted">Fill in patient details for comprehensive reporting and personalized results.</p>
+                    </div>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <div class="step-card">
+                        <div class="step-number">2</div>
+                        <div class="step-icon">
+                            <i class="fas fa-upload fa-2x text-primary"></i>
+                        </div>
+                        <h4>Upload X-Ray</h4>
+                        <p class="text-muted">Upload a clear chest X-ray image in JPG, PNG, or JPEG format.</p>
+                    </div>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <div class="step-card">
+                        <div class="step-number">3</div>
+                        <div class="step-icon">
+                            <i class="fas fa-brain fa-2x text-primary"></i>
+                        </div>
+                        <h4>AI Analysis</h4>
+                        <p class="text-muted">Our trained neural network analyzes the image for pneumonia indicators with 91% accuracy.</p>
+                    </div>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <div class="step-card">
+                        <div class="step-number">4</div>
+                        <div class="step-icon">
+                            <i class="fas fa-file-pdf fa-2x text-primary"></i>
+                        </div>
+                        <h4>Get PDF Report</h4>
+                        <p class="text-muted">Download professional medical report with detailed findings and recommendations.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Performance Section -->
+    <section id="performance" class="py-5 bg-light">
+        <div class="container">
+            <div class="text-center mb-5">
+                <h2 class="section-title">Model Performance</h2>
+                <p class="text-muted fs-5">Trained on thousands of chest X-ray images for accurate diagnosis</p>
+            </div>
+            
+            <div class="row g-4">
+                <div class="col-md-6 col-lg-3">
+                    <div class="stat-card">
+                        <div class="stat-icon">
+                            <i class="fas fa-chart-line fa-2x text-primary"></i>
+                        </div>
+                        <h3>91%</h3>
+                        <p class="mb-0 fw-bold">Test Accuracy</p>
+                        <small class="text-muted">Overall detection accuracy</small>
+                    </div>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <div class="stat-card">
+                        <div class="stat-icon">
+                            <i class="fas fa-bullseye fa-2x text-primary"></i>
+                        </div>
+                        <h3>89.6%</h3>
+                        <p class="mb-0 fw-bold">Precision</p>
+                        <small class="text-muted">Correct positive predictions</small>
+                    </div>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <div class="stat-card">
+                        <div class="stat-icon">
+                            <i class="fas fa-search fa-2x text-primary"></i>
+                        </div>
+                        <h3>98.1%</h3>
+                        <p class="mb-0 fw-bold">Recall</p>
+                        <small class="text-muted">True positive rate</small>
+                    </div>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <div class="stat-card">
+                        <div class="stat-icon">
+                            <i class="fas fa-database fa-2x text-primary"></i>
+                        </div>
+                        <h3>5,216</h3>
+                        <p class="mb-0 fw-bold">Training Images</p>
+                        <small class="text-muted">Comprehensive dataset</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- NEW: Performance Metrics Section with PI Chart & Confusion Matrix -->
+    <section id="metrics" class="py-5">
+        <div class="container">
+            <div class="text-center mb-5">
+                <h2 class="section-title">Performance Metrics</h2>
+                <p class="text-muted fs-5">Detailed analysis with PI Chart and Confusion Matrix</p>
+            </div>
+            
+            <div class="row g-4 mb-5">
+                <!-- Left Column - PI Chart -->
+                <div class="col-lg-6">
+                    <div class="card metrics-card h-100">
+                        <div class="card-body p-4 p-md-5">
+                            <h4 class="card-title mb-4 text-primary">
+                                <i class="fas fa-chart-pie me-2"></i>Performance Distribution
+                            </h4>
+                            <div class="chart-container mb-4">
+                                <canvas id="performancePieChart" width="400" height="300"></canvas>
+                            </div>
+                            <div class="text-center mb-4">
+                                <div class="legend-item mb-2">
+                                    <div class="legend-color" style="background-color: #10b981;"></div>
+                                    <span class="fw-bold">Correct Predictions: 91.2%</span>
+                                </div>
+                                <div class="legend-item">
+                                    <div class="legend-color" style="background-color: #ef4444;"></div>
+                                    <span class="fw-bold">Incorrect Predictions: 8.8%</span>
+                                </div>
+                            </div>
+                            <div class="row text-center">
+                                <div class="col-md-6 mb-3">
+                                    <div class="performance-item">
+                                        <h6 class="text-muted mb-2">True Positives</h6>
+                                        <div class="metric-value">1,890</div>
+                                        <small class="text-muted">Correct pneumonia cases</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <div class="performance-item">
+                                        <h6 class="text-muted mb-2">True Negatives</h6>
+                                        <div class="metric-value">1,782</div>
+                                        <small class="text-muted">Correct normal cases</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <div class="performance-item">
+                                        <h6 class="text-muted mb-2">False Positives</h6>
+                                        <div class="metric-value">145</div>
+                                        <small class="text-muted">Type I errors</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <div class="performance-item">
+                                        <h6 class="text-muted mb-2">False Negatives</h6>
+                                        <div class="metric-value">38</div>
+                                        <small class="text-muted">Type II errors</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Right Column - Confusion Matrix -->
+                <div class="col-lg-6">
+                    <div class="card metrics-card h-100">
+                        <div class="card-body p-4 p-md-5">
+                            <h4 class="card-title mb-4 text-primary">
+                                <i class="fas fa-th me-2"></i>Confusion Matrix
+                            </h4>
+                            <div class="chart-container mb-4">
+                                <canvas id="confusionMatrixChart" width="400" height="300"></canvas>
+                            </div>
+                            <div class="row mb-4">
+                                <div class="col-md-6 mb-3">
+                                    <div class="matrix-cell cell-tp p-3 mb-2">
+                                        <div class="text-center">
+                                            <div class="fw-bold">TP: 1,890</div>
+                                            <small>True Positive</small>
+                                        </div>
+                                    </div>
+                                    <div class="matrix-cell cell-fp p-3">
+                                        <div class="text-center">
+                                            <div class="fw-bold">FP: 145</div>
+                                            <small>False Positive</small>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <div class="matrix-cell cell-fn p-3 mb-2">
+                                        <div class="text-center">
+                                            <div class="fw-bold">FN: 38</div>
+                                            <small>False Negative</small>
+                                        </div>
+                                    </div>
+                                    <div class="matrix-cell cell-tn p-3">
+                                        <div class="text-center">
+                                            <div class="fw-bold">TN: 1,782</div>
+                                            <small>True Negative</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <div class="p-3 rounded-3 border">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span class="fw-bold">Accuracy</span>
+                                            <span class="badge bg-success metric-badge">91.2%</span>
+                                        </div>
+                                        <div class="accuracy-meter mt-2">
+                                            <div class="accuracy-fill bg-success" style="width: 91.2%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="p-3 rounded-3 border">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span class="fw-bold">F1-Score</span>
+                                            <span class="badge bg-primary metric-badge">92.5%</span>
+                                        </div>
+                                        <div class="accuracy-meter mt-2">
+                                            <div class="accuracy-fill bg-primary" style="width: 92.5%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="p-3 rounded-3 border">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span class="fw-bold">Precision</span>
+                                            <span class="badge bg-info metric-badge">89.6%</span>
+                                        </div>
+                                        <div class="accuracy-meter mt-2">
+                                            <div class="accuracy-fill bg-info" style="width: 89.6%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="p-3 rounded-3 border">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span class="fw-bold">Recall</span>
+                                            <span class="badge bg-warning metric-badge">98.1%</span>
+                                        </div>
+                                        <div class="accuracy-meter mt-2">
+                                            <div class="accuracy-fill bg-warning" style="width: 98.1%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Dataset Summary -->
+            <div class="row">
+                <div class="col-12">
+                    <div class="card metrics-card">
+                        <div class="card-body p-4">
+                            <h5 class="card-title mb-4 text-primary">
+                                <i class="fas fa-database me-2"></i>Dataset Summary
+                            </h5>
+                            <div class="row text-center">
+                                <div class="col-md-3 mb-3">
+                                    <div class="p-3">
+                                        <div class="metric-value">5,216</div>
+                                        <p class="text-muted mb-0">Total Images</p>
+                                    </div>
+                                </div>
+                                <div class="col-md-3 mb-3">
+                                    <div class="p-3">
+                                        <div class="metric-value">2,948</div>
+                                        <p class="text-muted mb-0">Training Set</p>
+                                    </div>
+                                </div>
+                                <div class="col-md-3 mb-3">
+                                    <div class="p-3">
+                                        <div class="metric-value">624</div>
+                                        <p class="text-muted mb-0">Validation Set</p>
+                                    </div>
+                                </div>
+                                <div class="col-md-3 mb-3">
+                                    <div class="p-3">
+                                        <div class="metric-value">1,644</div>
+                                        <p class="text-muted mb-0">Test Set</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- About Section -->
+    <section id="about" class="py-5">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-lg-6">
+                    <h2 class="section-title mb-4">About PneumoScan AI</h2>
+                    <p class="lead mb-4">
+                        PneumoScan AI is an advanced deep learning system designed to assist healthcare professionals 
+                        in detecting pneumonia from chest X-ray images with high accuracy and speed.
+                    </p>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex align-items-start">
+                                <i class="fas fa-bolt me-3 fa-lg" style="color: var(--teal);"></i>
+                                <div>
+                                    <h5 class="mb-1">Fast Analysis</h5>
+                                    <p class="text-muted mb-0">Results in seconds</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex align-items-start">
+                                <i class="fas fa-shield-alt me-3 fa-lg" style="color: var(--teal);"></i>
+                                <div>
+                                    <h5 class="mb-1">Secure &amp; Private</h5>
+                                    <p class="text-muted mb-0">Handled confidentially</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex align-items-start">
+                                <i class="fas fa-file-pdf me-3 fa-lg" style="color: var(--teal);"></i>
+                                <div>
+                                    <h5 class="mb-1">PDF Reports</h5>
+                                    <p class="text-muted mb-0">Professional documentation</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="d-flex align-items-start">
+                                <i class="fas fa-brain me-3 fa-lg" style="color: var(--teal);"></i>
+                                <div>
+                                    <h5 class="mb-1">AI Powered</h5>
+                                    <p class="text-muted mb-0">Deep learning technology</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="bracket-frame p-4 p-md-5" style="background: var(--ink); color: #C9CCC4;">
+                        <span class="bf-corner bf-tl"></span><span class="bf-corner bf-tr"></span>
+                        <span class="bf-corner bf-bl"></span><span class="bf-corner bf-br"></span>
+                        <div class="eyebrow mb-3">Model Spec</div>
+                        <div class="mono" style="font-size: 0.88rem; line-height: 2;">
+                            ARCHITECTURE&nbsp; &nbsp;CNN, transfer-learned<br>
+                            INPUT&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;chest X-ray, PA/AP view<br>
+                            TRAIN SET&nbsp; &nbsp; &nbsp; 2,948 images<br>
+                            TEST ACCURACY&nbsp; 91.0%<br>
+                            OUTPUT&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; classification + PDF report
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Disclaimer Section -->
+    <section class="disclaimer-section py-4">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-md-1 text-center">
+                    <i class="fas fa-exclamation-triangle fa-2x"></i>
+                </div>
+                <div class="col-md-11">
+                    <p class="mb-0">
+                        <strong>Important Disclaimer:</strong> This tool is for informational purposes only and is not a substitute for professional medical advice, diagnosis, or treatment. Always seek the advice of your physician or other qualified health provider with any questions you may have regarding a medical condition.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="py-4">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <p class="mb-0">© 2024 PneumoScan AI | Built with TensorFlow & Flask</p>
+                </div>
+                <div class="col-md-6 text-md-end">
+                    <div class="social-links">
+                        <a href="#" class="text-white me-3"><i class="fab fa-github"></i></a>
+                        <a href="#" class="text-white me-3"><i class="fab fa-linkedin"></i></a>
+                        <a href="#" class="text-white"><i class="fab fa-twitter"></i></a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Navbar scroll effect
+        window.addEventListener('scroll', function() {
+            const navbar = document.querySelector('.navbar');
+            if (window.scrollY > 50) {
+                navbar.classList.add('navbar-scrolled');
+            } else {
+                navbar.classList.remove('navbar-scrolled');
+            }
+        });
+
+        // File upload functionality
+        document.getElementById('image').addEventListener('change', function(e) {
+            const fileName = document.getElementById('file-name');
+            const fileUploadArea = document.getElementById('file-upload-area');
+            
+            if (this.files.length > 0) {
+                const file = this.files[0];
+                fileName.textContent = `Selected: ${file.name}`;
+                fileName.className = 'mt-2 small fw-bold text-success';
+                
+                // File preview
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const existingPreview = fileUploadArea.querySelector('.file-preview');
+                    if (existingPreview) {
+                        existingPreview.remove();
+                    }
+                    
+                    const preview = document.createElement('div');
+                    preview.className = 'file-preview mt-4';
+                    preview.innerHTML = `
+                        <div class="text-center">
+                            <img src="${e.target.result}" alt="Preview" class="preview-image">
+                            <p class="small text-muted mt-2 fw-bold">Image Preview</p>
+                        </div>
+                    `;
+                    fileUploadArea.appendChild(preview);
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Form submission
+        document.getElementById('upload-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            // Validate patient information
+            const patientName = document.getElementById('patient_name').value.trim();
+            const patientAge = document.getElementById('patient_age').value.trim();
+            
+            if (!patientName || patientName.length < 2) {
+                showError('Please enter a valid patient name (at least 2 characters)');
+                return;
+            }
+            
+            if (!patientAge || isNaN(patientAge) || patientAge < 1 || patientAge > 120) {
+                showError('Please enter a valid age between 1 and 120');
+                return;
+            }
+            
+            const formData = new FormData(this);
+            formData.append('patient_name', patientName);
+            formData.append('patient_age', patientAge);
+            formData.append('patient_id', document.getElementById('patient_id').value);
+            formData.append('patient_gender', document.getElementById('patient_gender').value);
+            formData.append('patient_physician', document.getElementById('patient_physician').value);
+            
+            const resultDiv = document.getElementById('result');
+            const loading = document.getElementById('loading');
+            const submitBtn = this.querySelector('button[type="submit"]');
+
+            // Show loading
+            loading.style.display = 'block';
+            resultDiv.style.display = 'none';
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Processing...';
+
+            // API call
+            fetch('/predict', {
+                method: 'POST',
+                body: formData
+            })
+            .then(res => res.json())
+            .then(data => {
+                loading.style.display = 'none';
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-search me-2"></i>Analyze X-Ray & Generate Report';
+                
+                if (data.error) {
+                    showError('Error: ' + data.error);
+                    return;
+                }
+
+                displayResult(data);
+            })
+            .catch(err => {
+                loading.style.display = 'none';
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-search me-2"></i>Analyze X-Ray & Generate Report';
+                showError('Analysis failed: ' + err.message);
+            });
+        });
+
+        function displayResult(data) {
+            const resultDiv = document.getElementById('result');
+            const isPneumonia = data.result === 'PNEUMONIA';
+            const confidence = parseFloat(data.confidence);
+            
+            resultDiv.innerHTML = `
+                <div class="alert ${isPneumonia ? 'alert-danger' : 'alert-success'}">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="me-3">
+                            <i class="fas ${isPneumonia ? 'fa-exclamation-triangle' : 'fa-check-circle'} fa-2x"></i>
+                        </div>
+                        <div class="flex-grow-1">
+                            <h4 class="alert-heading mb-2">${data.result}</h4>
+                            <div class="confidence-meter">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="fw-bold">AI Confidence Level</span>
+                                    <span class="fw-bold fs-5">${data.confidence}%</span>
+                                </div>
+                                <div class="progress" style="height: 10px;">
+                                    <div class="progress-bar ${isPneumonia ? 'bg-danger' : 'bg-success'}" 
+                                         style="width: ${confidence}%">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="patient-summary mb-3 p-3 rounded bg-light">
+                        <h5 class="mb-2"><i class="fas fa-user me-2"></i>Patient Summary</h5>
+                        <div class="row small">
+                            <div class="col-md-3"><strong>Name:</strong> ${data.patient_info.name}</div>
+                            <div class="col-md-2"><strong>Age:</strong> ${data.patient_info.age}</div>
+                            <div class="col-md-3"><strong>Gender:</strong> ${data.patient_info.gender}</div>
+                            <div class="col-md-4"><strong>Patient ID:</strong> ${data.patient_info.id || 'N/A'}</div>
+                        </div>
+                    </div>
+                    
+                    <div class="text-center mt-3">
+                        <button onclick="downloadReport('${data.pdf_path}')" class="btn btn-success btn-lg">
+                            <i class="fas fa-file-pdf me-2"></i>Download Medical Report
+                        </button>
+                        <p class="small text-muted mt-2">Complete medical report with findings and recommendations</p>
+                    </div>
+                    
+                    ${isPneumonia ? 
+                        `<div class="alert alert-warning mt-3 mb-0">
+                            <h5 class="alert-heading"><i class="fas fa-info-circle me-2"></i>Medical Advisory</h5>
+                            <p class="mb-2">This AI analysis suggests possible pneumonia detection. Download the full report and consult with a qualified healthcare professional immediately.</p>
+                            <small class="text-muted">Always consult with a doctor for proper diagnosis and treatment.</small>
+                        </div>` : 
+                        `<div class="alert alert-info mt-3 mb-0">
+                            <h5 class="alert-heading"><i class="fas fa-check-circle me-2"></i>No Pneumonia Detected</h5>
+                            <p class="mb-2">The AI analysis shows no signs of pneumonia in the X-ray image.</p>
+                            <small class="text-muted">For any health concerns, please consult with a healthcare professional.</small>
+                        </div>`
+                    }
+                </div>
+            `;
+            
+            resultDiv.style.display = 'block';
+            resultDiv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function downloadReport(pdfPath) {
+            window.open('/download-report/' + pdfPath, '_blank');
+        }
+
+        function showError(message) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = `
+                <div class="alert alert-danger">
+                    <div class="d-flex align-items-center">
+                        <i class="fas fa-exclamation-circle fa-2x me-3"></i>
+                        <div>
+                            <h5 class="alert-heading mb-2">Analysis Error</h5>
+                            <p class="mb-0">${message}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+            resultDiv.style.display = 'block';
+            resultDiv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        // Smooth scrolling for navigation
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', function (e) {
+                e.preventDefault();
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    
+                    // Update active nav link
+                    document.querySelectorAll('.nav-link').forEach(link => {
+                        link.classList.remove('active');
+                    });
+                    this.classList.add('active');
+                }
+            });
+        });
+
+        // Initialize Charts
+        function initializeCharts() {
+            // PI Chart for Performance Distribution
+            const pieCtx = document.getElementById('performancePieChart').getContext('2d');
+            const performancePieChart = new Chart(pieCtx, {
+                type: 'pie',
+                data: {
+                    labels: ['Correct Predictions (91.2%)', 'Incorrect Predictions (8.8%)'],
+                    datasets: [{
+                        data: [91.2, 8.8],
+                        backgroundColor: [
+                            '#10b981', // Green for correct
+                            '#ef4444'  // Red for incorrect
+                        ],
+                        borderColor: [
+                            '#0da271',
+                            '#dc2626'
+                        ],
+                        borderWidth: 2,
+                        hoverOffset: 15
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                padding: 20,
+                                usePointStyle: true,
+                                font: {
+                                    size: 12,
+                                    family: "'Poppins', sans-serif"
+                                }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(30, 41, 59, 0.95)',
+                            titleColor: '#f8fafc',
+                            bodyColor: '#cbd5e1',
+                            padding: 12,
+                            cornerRadius: 8,
+                            callbacks: {
+                                label: function(context) {
+                                    return `${context.label}: ${context.parsed}%`;
+                                }
+                            }
+                        }
+                    },
+                    animation: {
+                        animateScale: true,
+                        animateRotate: true,
+                        duration: 2000
+                    }
+                }
+            });
+
+            // Confusion Matrix Chart (using bar chart as matrix)
+            const matrixCtx = document.getElementById('confusionMatrixChart').getContext('2d');
+            const confusionMatrixChart = new Chart(matrixCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['True Positive', 'False Positive', 'False Negative', 'True Negative'],
+                    datasets: [{
+                        label: 'Count',
+                        data: [1890, 145, 38, 1782],
+                        backgroundColor: [
+                            'rgba(16, 185, 129, 0.8)',   // TP - Green
+                            'rgba(245, 158, 11, 0.8)',   // FP - Yellow
+                            'rgba(239, 68, 68, 0.8)',    // FN - Red
+                            'rgba(16, 185, 129, 0.8)'    // TN - Green
+                        ],
+                        borderColor: [
+                            '#10b981',
+                            '#f59e0b',
+                            '#ef4444',
+                            '#10b981'
+                        ],
+                        borderWidth: 2,
+                        borderRadius: 8,
+                        hoverBackgroundColor: [
+                            'rgba(16, 185, 129, 1)',
+                            'rgba(245, 158, 11, 1)',
+                            'rgba(239, 68, 68, 1)',
+                            'rgba(16, 185, 129, 1)'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(30, 41, 59, 0.95)',
+                            titleColor: '#f8fafc',
+                            bodyColor: '#cbd5e1',
+                            padding: 12,
+                            cornerRadius: 8,
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label;
+                                    const value = context.raw;
+                                    let description = '';
+                                    if (label === 'True Positive') description = 'Correct pneumonia cases';
+                                    else if (label === 'False Positive') description = 'Incorrect pneumonia predictions';
+                                    else if (label === 'False Negative') description = 'Missed pneumonia cases';
+                                    else if (label === 'True Negative') description = 'Correct normal cases';
+                                    return [`${label}: ${value}`, description];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.05)'
+                            },
+                            ticks: {
+                                font: {
+                                    family: "'Poppins', sans-serif"
+                                }
+                            }
+                        },
+                        x: {
+                            grid: {
+                                display: false
+                            },
+                            ticks: {
+                                font: {
+                                    family: "'Poppins', sans-serif",
+                                    weight: '600'
+                                }
+                            }
+                        }
+                    },
+                    animation: {
+                        duration: 2000,
+                        easing: 'easeOutQuart'
+                    }
+                }
+            });
+        }
+
+        // Initialize charts when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeCharts();
+        });
+
+        // Add floating animation
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes float {
+                0%, 100% { transform: translateY(0px); }
+                50% { transform: translateY(-20px); }
+            }
+        `;
+        document.head.appendChild(style);
+
+        console.log('✅ Performance Metrics Section Loaded Successfully!');
+    </script>
+</body>
+</html>

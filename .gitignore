@@ -1,0 +1,35 @@
+# Virtual environment
+venv/
+env/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Uploaded files
+uploads/
+
+# Logs
+logs/
+*.log
+
+# Generated reports
+static/reports/
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment / secrets
+.env
+.env.*
+
+# Python build files
+build/
+dist/
+*.egg-info/
